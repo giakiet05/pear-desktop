@@ -14,7 +14,10 @@ import { registerCallback } from '@/providers/song-info';
 import { createBackend } from '@/utils';
 
 import { API_VERSION } from './api-version';
+import { PlaylistLibrary } from './library';
+import { createPlayerRequest } from './library-renderer';
 import { registerAuth, registerControl, registerWebsocket } from './routes';
+import { registerLibrary } from './routes/library';
 import { JWTPayloadSchema } from './scheme';
 
 import { type APIServerConfig, AuthStrategy } from '../config';
@@ -139,6 +142,10 @@ export const backend = createBackend<BackendType, APIServerConfig>({
       () => this.volumeState,
     );
     registerAuth(this.app, backendCtx);
+    registerLibrary(
+      this.app,
+      new PlaylistLibrary(createPlayerRequest(backendCtx.window.webContents)),
+    );
     registerWebsocket(this.app, backendCtx, upgradeWebSocket);
 
     // swagger

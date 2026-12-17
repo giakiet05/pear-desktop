@@ -2,6 +2,7 @@
   "extends": "./tsconfig.json",
   "exclude": ["./dist"],
   "include": [
+    "./src/virtual-module.d.ts",
     "playwright.config.ts",
     "./tests/**/*"
   ]
