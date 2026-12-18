@@ -11,6 +11,7 @@ import { LoggerPrefix } from '@/utils';
 
 import { AuthStrategy, type APIServerConfig } from '../../config';
 import { API_VERSION } from '../api-version';
+import { publicSong, type MediaSnapshot } from '../media';
 import { JWTPayloadSchema } from '../scheme';
 
 import type { HonoApp } from '../types';
@@ -44,6 +45,7 @@ export const register = (
   app: HonoApp,
   { getConfig, ipc }: BackendContext<APIServerConfig>,
   uws: typeof upgradeWebSocket,
+  media?: () => Promise<MediaSnapshot | null>,
 ) => {
   let volumeState: VolumeState | undefined = undefined;
   let repeat: RepeatMode = 'NONE';
@@ -87,21 +89,26 @@ export const register = (
 
   registerCallback((songInfo, event) => {
     if (event === SongInfoEvent.VideoSrcChanged) {
-      send(DataTypes.VideoChanged, { song: songInfo, position: 0 });
+      send(DataTypes.VideoChanged, {
+        song: publicSong(songInfo),
+        position: songInfo.elapsedSeconds ?? 0,
+      });
     }
 
     if (event === SongInfoEvent.PlayOrPaused) {
       send(DataTypes.PlayerStateChanged, {
         isPlaying: !(songInfo?.isPaused ?? true),
-        position: songInfo.elapsedSeconds,
+        position: publicSong(songInfo).elapsedSeconds,
       });
     }
 
     if (event === SongInfoEvent.TimeChanged) {
-      send(DataTypes.PositionChanged, { position: songInfo.elapsedSeconds });
+      send(DataTypes.PositionChanged, {
+        position: publicSong(songInfo).elapsedSeconds,
+      });
     }
 
-    lastSongInfo = { ...songInfo };
+    lastSongInfo = publicSong(songInfo);
   });
 
   ipc.on('peard:volume-changed', (newVolumeState: VolumeState) => {
@@ -163,14 +170,22 @@ export const register = (
 
           try {
             const payload = await verify(token, config.secret, 'HS256');
-            const parsedPayload = await JWTPayloadSchema.safeParseAsync(payload);
+            const parsedPayload =
+              await JWTPayloadSchema.safeParseAsync(payload);
 
-            if (!parsedPayload.success || !config.authorizedClients.includes(parsedPayload.data.id)) {
+            if (
+              !parsedPayload.success ||
+              !config.authorizedClients.includes(parsedPayload.data.id)
+            ) {
               ws.close(1008, 'Unauthorized');
               return;
             }
           } catch (err) {
-            console.error(LoggerPrefix, 'WebSocket authentication failed:', err);
+            console.error(
+              LoggerPrefix,
+              'WebSocket authentication failed:',
+              err,
+            );
             ws.close(1008, 'Unauthorized');
             return;
           }
@@ -178,15 +193,20 @@ export const register = (
 
         sockets.add(ws);
 
+        const snapshot = await media?.();
+
         ws.send(
           JSON.stringify({
             type: DataTypes.PlayerInfo,
-            ...createPlayerState({
-              songInfo: lastSongInfo,
-              volumeState,
-              repeat,
-              shuffle,
-            }),
+            ...(snapshot ??
+              createPlayerState({
+                songInfo: lastSongInfo,
+                volumeState,
+                repeat,
+                shuffle,
+              })),
+            repeat,
+            shuffle,
           }),
         );
       },

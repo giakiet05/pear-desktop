@@ -491,6 +491,7 @@ async function inPage(
         }),
       },
       window: { ytcfg: { get: () => options.signedIn ?? true } },
+      performance: { timeOrigin: 123 },
       location: {
         origin: options.origin ?? 'https://music.youtube.com',
         assign: (url: string) => navigations.push(url),
@@ -519,7 +520,7 @@ test('renderer playback preserves video, playlist and one-based watch position',
     videoId,
     index: 42,
   });
-  expect(page.result).toEqual({ ok: true, data: null });
+  expect(page.result).toEqual({ ok: true, data: { pageId: 123 } });
   const url = new URL(page.navigations[0], 'https://music.youtube.com');
   expect(Object.fromEntries(url.searchParams)).toEqual({
     v: videoId,

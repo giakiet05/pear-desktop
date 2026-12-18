@@ -1,6 +1,8 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { bodyLimit } from 'hono/body-limit';
 
+import { BrowsePageSchema, ContentItemSchema } from './browse';
+
 import { API_VERSION } from '../api-version';
 import { LibraryError, type PlaylistLibrary } from '../library';
 
@@ -16,29 +18,23 @@ const params = z.object({
     .regex(/^[A-Za-z0-9_-]+$/),
 });
 const query = z.object({ cursor: z.uuid().optional() });
-const image = z.object({
-  url: z.string(),
-  width: z.number().optional(),
-  height: z.number().optional(),
+const playlist = ContentItemSchema.extend({
+  kind: z.literal('playlist').optional(),
+  artists: ContentItemSchema.shape.artists.optional(),
 });
-const playlist = z.object({
-  id: z.string(),
-  title: z.string(),
-  subtitle: z.string(),
-  thumbnails: z.array(image),
-});
-const track = z.object({
+const track = ContentItemSchema.extend({
+  kind: z.literal('song').optional(),
+  id: z.string().optional(),
+  artists: ContentItemSchema.shape.artists.optional(),
   videoId: z.string().nullable(),
   title: z.string(),
   subtitle: z.string(),
   duration: z.string(),
   index: z.number().int().nonnegative(),
   playable: z.boolean(),
-  thumbnails: z.array(image),
 });
-const page = z.object({
+const page = BrowsePageSchema.extend({
   items: z.array(playlist),
-  nextCursor: z.string().nullable(),
 });
 const trackPage = page.extend({ id: z.string(), items: z.array(track) });
 const selection = z
@@ -54,6 +50,7 @@ const failure = {
 const errors = {
   400: failure,
   404: failure,
+  403: failure,
   409: failure,
   502: failure,
   503: failure,
@@ -112,6 +109,8 @@ function fail(ctx: Context, error: unknown) {
   const status = {
     INVALID_CURSOR: 400,
     NOT_FOUND: 404,
+    FORBIDDEN: 403,
+    CONFLICT: 409,
     SIGN_IN_REQUIRED: 409,
     UPSTREAM_ERROR: 502,
     UNSUPPORTED_RESPONSE: 502,
@@ -126,7 +125,10 @@ function fail(ctx: Context, error: unknown) {
  * @param library Desktop session service, injected for HTTP integration tests.
  * @returns Nothing; requests receive metadata, submission acknowledgement or safe errors.
  */
-export function registerLibrary(app: HonoApp, library: PlaylistLibrary): void {
+export function registerLibrary(
+  app: HonoApp,
+  library: Pick<PlaylistLibrary, 'browse' | 'play'>,
+): void {
   app.use(`${base}/*/play`, bodyLimit({ maxSize: 1024 }));
   app.openapi(
     list,

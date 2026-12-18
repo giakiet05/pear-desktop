@@ -35,18 +35,20 @@ export const setupSeekedListener = singleton(() => {
 });
 
 export const setupTimeChangedListener = singleton(() => {
-  const progressObserver = new MutationObserver((mutations) => {
-    for (const mutation of mutations) {
-      const target = mutation.target as Node & { value: string };
-      const numberValue = Number(target.value);
-      window.ipcRenderer.send('peard:time-changed', numberValue);
-      songInfo.elapsedSeconds = numberValue;
+  const video = document.querySelector('video');
+  let lastPosition = -1;
+  video?.addEventListener('timeupdate', () => {
+    const position = Math.floor(video.currentTime);
+    if (
+      Number.isFinite(position) &&
+      position >= 0 &&
+      position !== lastPosition
+    ) {
+      lastPosition = position;
+      window.ipcRenderer.send('peard:time-changed', position);
+      songInfo.elapsedSeconds = position;
     }
   });
-  const progressBar = document.querySelector('#progress-bar');
-  if (progressBar) {
-    progressObserver.observe(progressBar, { attributeFilter: ['value'] });
-  }
 });
 
 export const setupRepeatChangedListener = singleton(() => {
@@ -228,7 +230,7 @@ export const setupSongInfo = (api: MusicPlayer) => {
   const playPausedHandler = (e: Event, status: string) => {
     if (
       e.target instanceof HTMLVideoElement &&
-      Math.round(e.target.currentTime) > 0
+      Number.isFinite(e.target.currentTime)
     ) {
       window.ipcRenderer.send('peard:play-or-paused', {
         isPaused: status === 'pause',

@@ -10,13 +10,16 @@ import { jwt } from 'hono/jwt';
 import { WebSocketServer } from 'ws';
 
 import { APPLICATION_NAME } from '@/i18n';
+import { getSongControls } from '@/providers/song-controls';
 import { registerCallback } from '@/providers/song-info';
 import { createBackend } from '@/utils';
 
 import { API_VERSION } from './api-version';
-import { PlaylistLibrary } from './library';
+import { MusicBrowseService, PlaylistRouteAdapter } from './browse-service';
 import { createPlayerRequest } from './library-renderer';
+import { readMediaSnapshot } from './media';
 import { registerAuth, registerControl, registerWebsocket } from './routes';
+import { registerBrowse } from './routes/browse';
 import { registerLibrary } from './routes/library';
 import { JWTPayloadSchema } from './scheme';
 
@@ -130,23 +133,39 @@ export const backend = createBackend<BackendType, APIServerConfig>({
     });
 
     // routes
+    const playerRequest = createPlayerRequest(backendCtx.window.webContents);
+    const media = () => readMediaSnapshot(playerRequest, this.songInfo);
+    const browse = new MusicBrowseService(playerRequest);
+    const controller = getSongControls(backendCtx.window);
     registerControl(
       this.app,
       backendCtx,
-      () => this.songInfo,
+      async () => (await media())?.song,
       () => this.currentRepeatMode,
       () =>
         backendCtx.window.webContents.executeJavaScript(
           'document.querySelector("#like-button-renderer")?.likeStatus',
         ) as Promise<LikeType>,
-      () => this.volumeState,
+      async () => {
+        const state = await media();
+        return state
+          ? { state: state.volume, isMuted: state.muted }
+          : this.volumeState;
+      },
     );
     registerAuth(this.app, backendCtx);
-    registerLibrary(
+    registerLibrary(this.app, new PlaylistRouteAdapter(browse));
+    registerBrowse(
       this.app,
-      new PlaylistLibrary(createPlayerRequest(backendCtx.window.webContents)),
+      browse,
+      (videoId, mode) =>
+        controller.addSongToQueue(
+          videoId,
+          mode === 'next' ? 'INSERT_AFTER_CURRENT_VIDEO' : 'INSERT_AT_END',
+        ),
+      media,
     );
-    registerWebsocket(this.app, backendCtx, upgradeWebSocket);
+    registerWebsocket(this.app, backendCtx, upgradeWebSocket, media);
 
     // swagger
     this.app.openAPIRegistry.registerComponent(

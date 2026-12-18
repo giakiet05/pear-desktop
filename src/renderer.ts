@@ -131,11 +131,8 @@ async function onApiLoaded() {
     }
   });
   window.ipcRenderer.on('peard:update-volume', (_, volume: number) => {
-    document
-      .querySelector<HTMLElement & { updateVolume: (volume: number) => void }>(
-        'ytmusic-player-bar',
-      )
-      ?.updateVolume(volume);
+    // The bar applies its slider curve; remote controls use the player's 0–100 scale.
+    api?.setVolume(volume);
   });
 
   const isFullscreen = () => {
